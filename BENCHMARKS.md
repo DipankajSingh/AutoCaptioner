@@ -19,7 +19,7 @@ This document logs all controlled benchmark runs across target hardware platform
 | E4.5 | VAD + window packing | All | — | — | — | ✅ Adopted / Passed Unit Gates (Silero VAD + segment & token time-remapping) |
 | E4.6 | audio_ctx reduction for short clips | All | — | — | — | ✅ Adopted / Passed Unit Gates (50 pos/s, capped at 1500, 32-aligned context) |
 | E5.1 | Fallback policy comparison | — | — | — | — | Pending |
-| E5.2 | Thread count sweep | — | — | — | — | Pending |
+| E5.2 | Thread count sweep | All | — | — | — | 🟡 `ThreadPolicy` Implemented / Passed Unit Gates (big.LITTLE topology + thermal throttling; awaiting device sweep) |
 | E5.3 | Flash attention A/B | — | — | — | — | Pending |
 | E5.4 | Quantization: FP16 vs q8_0 vs q5_1 | — | — | — | — | Pending |
 | E5.5 | Model residency (keep loaded) | — | — | — | — | ⏸️ Deferred / Skipped (revisit later) |

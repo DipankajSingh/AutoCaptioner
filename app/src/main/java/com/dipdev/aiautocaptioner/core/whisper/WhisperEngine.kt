@@ -107,6 +107,7 @@ class WhisperEngine(private val context: Context) {
         audioCtx: Int = 0,
         vadEnabled: Boolean = false,
         vadModelPath: String? = null,
+        threadOverride: Int = 0,
         onProgress: ((Int) -> Unit)? = null,
         onSegmentDecoded: ((text: String, startMs: Long, endMs: Long) -> Unit)? = null
     ): List<WordTimestamp> {
@@ -122,7 +123,7 @@ class WhisperEngine(private val context: Context) {
                     audioData = samples,
                     language = whisperLang,
                     translateToEnglish = translateToEnglish,
-                    nThreads = getOptimalThreads(),
+                    nThreads = getOptimalThreads(threadOverride),
                     audioCtx = audioCtx,
                     vadEnabled = vadEnabled,
                     vadModelPath = vadModelPath,
@@ -185,19 +186,18 @@ class WhisperEngine(private val context: Context) {
 
     fun isReady(): Boolean = nativeHandle != 0L
 
-    fun getOptimalThreads(): Int {
-        // Use up to 6 threads — covers 8-core flagships (e.g. Snapdragon 888/8 Gen 1)
-        // while still leaving headroom for the UI thread and background services.
-        val maxThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 6)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return maxThreads
-
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return maxThreads
-        return when (pm.currentThermalStatus) {
-            PowerManager.THERMAL_STATUS_NONE     -> maxThreads
-            PowerManager.THERMAL_STATUS_LIGHT    -> (maxThreads - 1).coerceAtLeast(1)
-            PowerManager.THERMAL_STATUS_MODERATE -> (maxThreads / 2).coerceAtLeast(1)
-            else                                 -> 1  // SEVERE, CRITICAL, EMERGENCY, SHUTDOWN
+    fun getOptimalThreads(threadOverride: Int = 0): Int {
+        val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE
+        } else {
+            PowerManager.THERMAL_STATUS_NONE
         }
+        return ThreadPolicy.computeThreads(
+            cpuInfo = com.dipdev.aiautocaptioner.core.diagnostics.CpuCapability.current,
+            thermalStatus = thermalStatus,
+            threadOverride = threadOverride
+        )
     }
 
 

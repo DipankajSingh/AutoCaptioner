@@ -60,8 +60,8 @@ JNIEXPORT jlong JNICALL Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngi
 
 JNIEXPORT jbyteArray JNICALL Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_transcribeWithTimestamps(
         JNIEnv * env, jobject, jlong handle, jfloatArray audio_data, jstring lang_str,
-        jboolean translate_to_english, jint n_threads, jstring initial_prompt,
-        jobject listener, jobject segmentListener);
+        jboolean translate_to_english, jint n_threads, jint audio_ctx, jboolean vad_enabled,
+        jstring vad_model_path_str, jstring initial_prompt, jobject listener, jobject segmentListener);
 
 JNIEXPORT jstring JNICALL Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_getDetectedLanguage(
         JNIEnv * env, jobject, jlong handle);
@@ -82,7 +82,9 @@ JNIEXPORT void JNICALL Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngin
 ### 2.3 Execution Parameters
 * `whisper_full_params` are configured with:
   * `params.strategy = WHISPER_SAMPLING_GREEDY`
-  * `params.n_threads = min(4, CPU_CORES)`
+  * `params.n_threads = ThreadPolicy.computeThreads(...)` (big-core count capped at 4 on big.LITTLE topologies, dynamically reduced under thermal load)
+  * `params.audio_ctx` (dynamically reduced via `AudioContextCalculator` for clips $\le 30\text{ s}$ when enabled)
+  * `params.vad` & `params.vad_model_path` (Silero VAD + native timeline remapping when enabled)
   * `params.token_timestamps = true` (enables word-level millisecond alignment)
   * `params.single_segment = false`
   * `params.language = languageCode` (or `"auto"` for automatic detection)
@@ -547,8 +549,10 @@ To prevent Out-Of-Memory (OOM) crashes on low-end devices, `DeviceCapabilityUseC
     * **Fast & Light (Recommended)**: `hi.hinglish.swift` (57 MB)
     * **Standard**: `hi.hinglish.q5` (547 MB)
     * **Pro Quality**: `hi.hinglish.q8` (834 MB)
-* **Dynamic Core & Thermal Thread Policy**:
-  * Evaluates available high-performance CPU cores (`Runtime.getRuntime().availableProcessors().coerceIn(1, 6)`), dynamically throttling thread count during high thermal states (`PowerManager.THERMAL_STATUS_*`) to protect battery and prevent system thermal stalls.
+* **Dynamic Core & Thermal Thread Policy (`ThreadPolicy.kt`, E5.2)**:
+  * Parses `CpuCapabilityInfo.cpuParts` to count ARM big/performance cores (e.g., Cortex-A73/A78/A710–A725/X-series), setting base worker threads to $\min(\text{bigCores}, 4)$ to avoid thread-barrier stalls on slow efficiency cores while leaving OS/UI headroom.
+  * Falls back to core-count heuristics when `cpuParts` is unavailable (`>=8` cores $\to 4$, `>=6` cores $\to 2$, else `coreCount`).
+  * Dynamically scales down threads during thermal throttling (`PowerManager.THERMAL_STATUS_*`: Light $-1$, Moderate $/2$, Severe+ $\to 1$), and honors explicit benchmark/user `threadOverride` unless severely throttled.
 * **Telemetry & Crash Diagnostics (`TxAnalytics`)**:
   * Records detailed per-run telemetry (`tx_run`), device capability info (`tx_device`), and model download performance (`model_download`) via Firebase Analytics.
   * Sets Crashlytics custom keys (`model_id`, `threads`, `window_count`, `cpu_variant`) and logs non-fatal `slow_transcription` events for runs with high RTF.
