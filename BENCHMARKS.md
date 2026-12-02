@@ -18,9 +18,9 @@ This document logs all controlled benchmark runs across target hardware platform
 | E4.4 | High-pass filter 80 Hz | All | — | — | — | ✅ Adopted / Passed Unit Gates (>15 dB rumble attenuation, <0.1 dB speech loss) |
 | E4.5 | VAD + window packing | All | — | — | — | ✅ Adopted / Passed Unit Gates (Silero VAD + segment & token time-remapping) |
 | E4.6 | audio_ctx reduction for short clips | All | — | — | — | ✅ Adopted / Passed Unit Gates (50 pos/s, capped at 1500, 32-aligned context) |
-| E5.1 | Fallback policy comparison | — | — | — | — | Pending |
+| E5.1 | Fallback policy comparison | All | — | — | — | 🟡 `FallbackPolicy` Implemented / Passed Unit Gates (`default` 0.2 / `reduced` 0.4 / `single_pass` 0.0 wired; awaiting device sweep) |
 | E5.2 | Thread count sweep | All | — | — | — | 🟡 `ThreadPolicy` Implemented / Passed Unit Gates (big.LITTLE topology + thermal throttling; awaiting device sweep) |
-| E5.3 | Flash attention A/B | — | — | — | — | Pending |
+| E5.3 | Flash attention A/B | All | — | — | — | 🟡 Flash Attention Toggle Wired (JNI `params.flash_attn` + context reload guard; awaiting device A/B) |
 | E5.4 | Quantization: FP16 vs q8_0 vs q5_1 | — | — | — | — | Pending |
 | E5.5 | Model residency (keep loaded) | — | — | — | — | ⏸️ Deferred / Skipped (revisit later) |
 
@@ -42,7 +42,10 @@ adb shell am broadcast \
   --ez normalize true \
   --ez audioCtxReduction true \
   --ez vadEnabled true \
-  --es vadModelPath /sdcard/Android/data/com.dipdev.aiautocaptioner/files/models/ggml-silero-vad.bin
+  --es vadModelPath /sdcard/Android/data/com.dipdev.aiautocaptioner/files/models/ggml-silero-vad.bin \
+  --ez flashAttention true \
+  --es fallbackPolicy reduced \
+  --ei threads 0
 
 # Results will be generated in JSON and CSV formats under bench_results/
 ```

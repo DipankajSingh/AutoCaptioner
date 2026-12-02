@@ -35,7 +35,8 @@ class WhisperEngine(private val context: Context) {
 
 
     @Volatile private var nativeHandle: Long = 0L
-
+    @Volatile private var loadedModelPath: String? = null
+    @Volatile private var loadedFlashAttention: Boolean? = null
 
     @Volatile var lastDetectedLanguage: String? = null
         private set
@@ -43,7 +44,7 @@ class WhisperEngine(private val context: Context) {
     private val engineMutex = Mutex()
 
 
-    private external fun loadModel(modelPath: String): Long
+    private external fun loadModel(modelPath: String, flashAttn: Boolean = true): Long
     private external fun freeModel(handle: Long)
     private external fun getDetectedLanguage(handle: Long): String?
     private external fun getNativeTimings(handle: Long): FloatArray?
@@ -56,6 +57,7 @@ class WhisperEngine(private val context: Context) {
         translateToEnglish: Boolean,
         nThreads: Int,
         audioCtx: Int = 0,
+        temperatureInc: Float = 0.2f,
         vadEnabled: Boolean = false,
         vadModelPath: String? = null,
         initialPrompt: String? = null,
@@ -75,7 +77,7 @@ class WhisperEngine(private val context: Context) {
         fun onSegment(textBytes: ByteArray, startMs: Long, endMs: Long)
     }
 
-    suspend fun initialize(modelFile: File) {
+    suspend fun initialize(modelFile: File, flashAttention: Boolean = true) {
         withContext(Dispatchers.IO) {
             engineMutex.withLock {
                 if (!modelFile.exists()) {
@@ -83,17 +85,28 @@ class WhisperEngine(private val context: Context) {
                     throw WhisperException.ModelNotFound(modelFile.name)
                 }
 
+                if (nativeHandle != 0L &&
+                    loadedModelPath == modelFile.absolutePath &&
+                    loadedFlashAttention == flashAttention
+                ) {
+                    return@withLock
+                }
+
                 if (nativeHandle != 0L) {
                     freeModel(nativeHandle)
                     nativeHandle = 0L
+                    loadedModelPath = null
+                    loadedFlashAttention = null
                 }
 
-                val handle = loadModel(modelFile.absolutePath)
+                val handle = loadModel(modelFile.absolutePath, flashAttention)
                 if (handle == 0L) {
                     Log.e(TAG, "Failed to initialise model")
                     throw WhisperException.ModelLoadFailed()
                 }
                 nativeHandle = handle
+                loadedModelPath = modelFile.absolutePath
+                loadedFlashAttention = flashAttention
             }
         }
     }
@@ -108,10 +121,12 @@ class WhisperEngine(private val context: Context) {
         vadEnabled: Boolean = false,
         vadModelPath: String? = null,
         threadOverride: Int = 0,
+        fallbackPolicy: String = FallbackPolicy.POLICY_DEFAULT,
         onProgress: ((Int) -> Unit)? = null,
         onSegmentDecoded: ((text: String, startMs: Long, endMs: Long) -> Unit)? = null
     ): List<WordTimestamp> {
         val whisperLang = WhisperLanguages.whisperCode(language)
+        val fallbackConfig = FallbackPolicy.resolve(fallbackPolicy)
         return withContext(Dispatchers.IO) {
             engineMutex.withLock {
                 val handle = nativeHandle
@@ -125,6 +140,7 @@ class WhisperEngine(private val context: Context) {
                     translateToEnglish = translateToEnglish,
                     nThreads = getOptimalThreads(threadOverride),
                     audioCtx = audioCtx,
+                    temperatureInc = fallbackConfig.temperatureInc,
                     vadEnabled = vadEnabled,
                     vadModelPath = vadModelPath,
                     initialPrompt = initialPrompt,
@@ -207,6 +223,8 @@ class WhisperEngine(private val context: Context) {
                 val handle = nativeHandle
                 if (handle != 0L) {
                     nativeHandle = 0L
+                    loadedModelPath = null
+                    loadedFlashAttention = null
                     freeModel(handle)
                 }
             }

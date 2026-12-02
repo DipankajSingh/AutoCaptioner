@@ -143,14 +143,15 @@ extern "C" {
 // ---------------------------------------------------------------------------
 JNIEXPORT jlong JNICALL
 Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_loadModel(
-        JNIEnv * env, jobject, jstring model_path_str) {
+        JNIEnv * env, jobject, jstring model_path_str, jboolean flash_attn) {
 
     const char * model_path = env->GetStringUTFChars(model_path_str, nullptr);
-    LOGI("Loading model from: %s", model_path);
+    bool use_flash_attn = (flash_attn == JNI_TRUE);
+    LOGI("Loading model from: %s (flash_attn=%s)", model_path, use_flash_attn ? "true" : "false");
 
     whisper_context_params params = whisper_context_default_params();
     params.use_gpu    = false;
-    params.flash_attn = true;  // ARM NEON-optimised attention — free speedup on arm64-v8a
+    params.flash_attn = use_flash_attn;
 
     whisper_context * ctx = whisper_init_from_file_with_params(model_path, params);
     env->ReleaseStringUTFChars(model_path_str, model_path);
@@ -177,7 +178,7 @@ Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_loadModel(
 // ---------------------------------------------------------------------------
 JNIEXPORT jbyteArray JNICALL
 Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_transcribeWithTimestamps(
-        JNIEnv * env, jobject, jlong handle, jfloatArray audio_data, jstring lang_str, jboolean translate_to_english, jint n_threads, jint audio_ctx, jboolean vad_enabled, jstring vad_model_path_str, jstring initial_prompt, jobject listener, jobject segmentListener) {
+        JNIEnv * env, jobject, jlong handle, jfloatArray audio_data, jstring lang_str, jboolean translate_to_english, jint n_threads, jint audio_ctx, jfloat temperature_inc, jboolean vad_enabled, jstring vad_model_path_str, jstring initial_prompt, jobject listener, jobject segmentListener) {
 
     auto * ctx = reinterpret_cast<whisper_context *>(handle);
     if (ctx == nullptr) {
@@ -213,6 +214,10 @@ Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_transcribeWithTimesta
 
     whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     params.n_threads        = (int) n_threads;
+    params.temperature      = 0.0f;
+    if (temperature_inc >= 0.0f) {
+        params.temperature_inc = (float) temperature_inc;
+    }
     if (audio_ctx > 0) {
         params.audio_ctx    = (int) audio_ctx;
     }

@@ -17,7 +17,7 @@
 | **Part 2 — Benchmark harness** | 🟡 Harness built | Device harness & laptop scripts complete |
 | **Part 3 — Whisper re-setup** | 🟡 Configured | NativeLibLoader, ARMv8.2 loader, CMake v1.9.5, S6/S7 complete |
 | **Part 4 — Audio pipeline** | ✅ Complete | All core audio stages complete: Stage 0 (streaming decode), E4.1 (downmixer), E4.2 (band-limited Kaiser resampler), E4.3 (level normalizer), E4.4 (80 Hz Butterworth filter), E4.5 (Silero VAD + window packing & time remapping), E4.6 (audio context reduction) |
-| **Part 5 — Decoding/threading** | 🔄 In progress | Abort callback & `ThreadPolicy` (E5.2) implemented; E5.5 deferred; awaiting Part 2 baseline & device sweeps |
+| **Part 5 — Decoding/threading** | 🔄 In progress | Abort callback, `ThreadPolicy` (E5.2), `FallbackPolicy` (E5.1), and Flash Attention toggle (E5.3) wired; E5.5 deferred; awaiting Part 2 device sweeps |
 | **Part 6 — Models/onboarding** | 🟡 Guardrails built | D6/G5 language guards complete; awaiting Part 5 results |
 | **Part 7 — Long-video guard** | 🟡 Phase 1 ready | VideoLengthGuard & native JNI abort callback |
 | **Part 8 — Rollout** | 🟡 Docs & plan ready | Documentation, licenses, benchmark log, and release workflow ready |
@@ -138,9 +138,9 @@ Step 6  →  Part 7 Phase 2 (block processing) — post-release
 | E4.4 | High-pass filter 80 Hz | All | — | — | — | ✅ Adopted / Passed Unit Gates (>15 dB rumble attenuation, <0.1 dB speech loss) |
 | E4.5 | VAD + window packing | All | — | — | — | ✅ Adopted / Passed Unit Gates (Silero VAD + segment & token time-remapping) |
 | E4.6 | audio_ctx reduction for short clips | All | — | — | — | ✅ Adopted / Passed Unit Gates (50 pos/s, capped at 1500, 32-aligned context) |
-| E5.1 | Fallback policy comparison | — | — | — | — | Pending |
+| E5.1 | Fallback policy comparison | All | — | — | — | 🟡 `FallbackPolicy` Implemented / Passed Unit Gates (`default` 0.2 / `reduced` 0.4 / `single_pass` 0.0 wired; awaiting device sweep) |
 | E5.2 | Thread count sweep | All | — | — | — | 🟡 `ThreadPolicy` Implemented / Passed Unit Gates (big.LITTLE topology + thermal throttling; awaiting device sweep) |
-| E5.3 | Flash attention A/B | — | — | — | — | Pending |
+| E5.3 | Flash attention A/B | All | — | — | — | 🟡 Flash Attention Toggle Wired (JNI `params.flash_attn` + context reload guard; awaiting device A/B) |
 | E5.4 | Quantization: FP16 vs q8_0 vs q5_1 | — | — | — | — | Pending |
 | E5.5 | Model residency (keep loaded) | — | — | — | — | ⏸️ Deferred / Skipped (revisit later per owner decision) |
 
@@ -157,7 +157,7 @@ Step 6  →  Part 7 Phase 2 (block processing) — post-release
 | Nov 15–16, 2026 | Session 4 | Part 4 Stage 0 (Streaming decode-downmix-resample audio pipeline) & E4.2 (BandLimitedResampler polyphase Kaiser sinc resampler); resolved BUG-09; E4.3 (AudioPreprocessor and level normalization with gain limiter); E4.4 (80 Hz 2nd-order Butterworth biquad high-pass filter) |
 | Nov 21, 2026 | Session 5 | Part 4 E4.1 (Correlation-aware stereo downmixing via AudioDownmixer) & E4.6 (Audio context reduction via AudioContextCalculator & JNI params.audio_ctx for clips <= 30s; verified by AudioDownmixerTest and AudioContextCalculatorTest) |
 | Nov 24, 2026 | Session 6 | Part 4 E4.5 (Silero VAD + window packing, native whisper_map_processed_to_original_time export for token timestamp remapping, JNI params.vad wiring, and BenchConfig.vadEnabled / vadModelPath integration; verified by native CMake and unit tests) |
-| Dec 2, 2026 | Session 7 | Part 5 E5.2 (`ThreadPolicy` big.LITTLE big-core counting & thermal throttling wired into `WhisperEngine.getOptimalThreads()` and `BenchmarkRunner`; verified by `ThreadPolicyTest`, 76 unit tests passing) |
+| Dec 2, 2026 | Session 7 | Part 5 E5.2 (`ThreadPolicy` big.LITTLE big-core counting & thermal throttling wired into `WhisperEngine.getOptimalThreads()` and `BenchmarkRunner`; `ThreadPolicyTest`), E5.3 (JNI `params.flash_attn` toggle & reload-on-change in `WhisperEngine`/`BenchmarkRunner`), and E5.1 (`FallbackPolicy` `default`/`reduced`/`single_pass` wired to `params.temperature_inc`; `FallbackPolicyTest`, 82 unit tests + CMake native build passing) |
 
 ---
 

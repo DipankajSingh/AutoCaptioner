@@ -38,7 +38,9 @@ data class SingleRunResult(
     val availMemMb: Long,
     val audioCtx: Int = 0,
     val vadEnabled: Boolean = false,
-    val threads: Int = 0
+    val threads: Int = 0,
+    val flashAttention: Boolean = true,
+    val fallbackPolicy: String = "default"
 )
 
 data class BenchmarkSummary(
@@ -83,10 +85,8 @@ class BenchmarkRunner @Inject constructor(
             throw IllegalArgumentException(errorMsg)
         }
 
-        if (!whisperEngine.isReady()) {
-            Log.i(TAG, "Initializing WhisperEngine with model: ${modelFile.name}")
-            whisperEngine.initialize(modelFile)
-        }
+        Log.i(TAG, "Initializing WhisperEngine with model: ${modelFile.name} (flashAttention=${config.flashAttention})")
+        whisperEngine.initialize(modelFile, flashAttention = config.flashAttention)
 
         val mediaExtensions = setOf("mp4", "m4a", "wav", "mp3", "mkv", "aac", "flac")
         val corpusFiles = corpusDir.listFiles()?.filter { file ->
@@ -185,6 +185,8 @@ class BenchmarkRunner @Inject constructor(
                     put("audioCtx", res.audioCtx)
                     put("vadEnabled", res.vadEnabled)
                     put("threads", res.threads)
+                    put("flashAttention", res.flashAttention)
+                    put("fallbackPolicy", res.fallbackPolicy)
                 })
             }
             put("runs", runsArray)
@@ -193,10 +195,10 @@ class BenchmarkRunner @Inject constructor(
 
         // Save CSV Report
         val csvFile = File(outputDir, "results_${timestamp}.csv")
-        val csvHeader = "Timestamp,Device,ClipName,DurationMs,Iteration,ExtractMs,WhisperMs,RTF,WordCount,DetectedLang,ThermalStart,ThermalEnd,AvailMemMb,AudioCtx,VadEnabled,Threads\n"
+        val csvHeader = "Timestamp,Device,ClipName,DurationMs,Iteration,ExtractMs,WhisperMs,RTF,WordCount,DetectedLang,ThermalStart,ThermalEnd,AvailMemMb,AudioCtx,VadEnabled,Threads,FlashAttention,FallbackPolicy\n"
         val csvLines = StringBuilder(csvHeader)
         results.forEach { res ->
-            csvLines.append("$timestamp,\"$deviceModel\",\"${res.clipName}\",${res.clipDurationMs},${res.iteration},${res.extractionTimeMs},${res.whisperTimeMs},${res.rtf},${res.wordCount},\"${res.detectedLanguage ?: ""}\",${res.thermalStatusStart},${res.thermalStatusEnd},${res.availMemMb},${res.audioCtx},${res.vadEnabled},${res.threads}\n")
+            csvLines.append("$timestamp,\"$deviceModel\",\"${res.clipName}\",${res.clipDurationMs},${res.iteration},${res.extractionTimeMs},${res.whisperTimeMs},${res.rtf},${res.wordCount},\"${res.detectedLanguage ?: ""}\",${res.thermalStatusStart},${res.thermalStatusEnd},${res.availMemMb},${res.audioCtx},${res.vadEnabled},${res.threads},${res.flashAttention},\"${res.fallbackPolicy}\"\n")
         }
         csvFile.writeText(csvLines.toString())
 
@@ -241,6 +243,7 @@ class BenchmarkRunner @Inject constructor(
         } else null
 
         val usedThreads = whisperEngine.getOptimalThreads(config.threads)
+        val resolvedFallback = com.dipdev.aiautocaptioner.core.whisper.FallbackPolicy.resolve(config.fallbackPolicy)
 
         val whisperStart = SystemClock.elapsedRealtime()
         val words = whisperEngine.transcribeWithWordTimestamps(
@@ -250,7 +253,8 @@ class BenchmarkRunner @Inject constructor(
             audioCtx = targetAudioCtx,
             vadEnabled = config.vadEnabled,
             vadModelPath = vadPath,
-            threadOverride = config.threads
+            threadOverride = config.threads,
+            fallbackPolicy = resolvedFallback.policyName
         )
         val whisperDurationMs = SystemClock.elapsedRealtime() - whisperStart
         val thermalEnd = getThermalStatus()
@@ -274,7 +278,9 @@ class BenchmarkRunner @Inject constructor(
             availMemMb = memMb,
             audioCtx = targetAudioCtx,
             vadEnabled = config.vadEnabled,
-            threads = usedThreads
+            threads = usedThreads,
+            flashAttention = config.flashAttention,
+            fallbackPolicy = resolvedFallback.policyName
         )
     }
 

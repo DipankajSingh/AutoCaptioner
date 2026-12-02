@@ -56,12 +56,13 @@ The JNI bridge exposes C functions matching Kotlin native declarations in `Whisp
 ```cpp
 // Native Method Signatures in jni_bridge.cpp
 JNIEXPORT jlong JNICALL Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_loadModel(
-        JNIEnv * env, jobject, jstring model_path_str);
+        JNIEnv * env, jobject, jstring model_path_str, jboolean flash_attn);
 
 JNIEXPORT jbyteArray JNICALL Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_transcribeWithTimestamps(
         JNIEnv * env, jobject, jlong handle, jfloatArray audio_data, jstring lang_str,
-        jboolean translate_to_english, jint n_threads, jint audio_ctx, jboolean vad_enabled,
-        jstring vad_model_path_str, jstring initial_prompt, jobject listener, jobject segmentListener);
+        jboolean translate_to_english, jint n_threads, jint audio_ctx, jfloat temperature_inc,
+        jboolean vad_enabled, jstring vad_model_path_str, jstring initial_prompt,
+        jobject listener, jobject segmentListener);
 
 JNIEXPORT jstring JNICALL Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_getDetectedLanguage(
         JNIEnv * env, jobject, jlong handle);
@@ -83,6 +84,8 @@ JNIEXPORT void JNICALL Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngin
 * `whisper_full_params` are configured with:
   * `params.strategy = WHISPER_SAMPLING_GREEDY`
   * `params.n_threads = ThreadPolicy.computeThreads(...)` (big-core count capped at 4 on big.LITTLE topologies, dynamically reduced under thermal load)
+  * `params.flash_attn` (configurable on `whisper_context_params` at model load via E5.3 toggle; defaults to `true`)
+  * `params.temperature = 0.0f` and `params.temperature_inc` (`0.2f` default, `0.4f` reduced, or `0.0f` single-pass via `FallbackPolicy`, E5.1)
   * `params.audio_ctx` (dynamically reduced via `AudioContextCalculator` for clips $\le 30\text{ s}$ when enabled)
   * `params.vad` & `params.vad_model_path` (Silero VAD + native timeline remapping when enabled)
   * `params.token_timestamps = true` (enables word-level millisecond alignment)

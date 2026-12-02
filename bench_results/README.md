@@ -27,8 +27,9 @@ adb shell am broadcast \
 
 Optional intent extras:
 - `--es model <modelId>` (e.g., `tiny.en`, `base.en`, `base`)
-- `--ei threads <numThreads>` (0 for auto/optimal)
-- `--ez flashAttention <true|false>`
+- `--ei threads <numThreads>` (0 for auto/optimal via `ThreadPolicy`)
+- `--ez flashAttention <true|false>` (enable/disable E5.3 flash attention on model load; reloads engine when changed)
+- `--es fallbackPolicy <default|reduced|single_pass>` (E5.1 temperature fallback step: `0.2`, `0.4`, or `0.0`)
 - `--ei iterations <num>` (default: 3)
 - `--es language <langCode>` (default: "en")
 - `--ez resamplerV2 <true|false>` (enable E4.2 band-limited polyphase Kaiser resampler)
