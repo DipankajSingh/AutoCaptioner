@@ -31,6 +31,10 @@ class BenchmarkReceiver : BroadcastReceiver() {
         val threads = intent.getIntExtra("threads", 0)
         val flashAttention = intent.getBooleanExtra("flashAttention", true)
         val fallbackPolicy = intent.getStringExtra("fallbackPolicy") ?: "default"
+        val beamSize = intent.getIntExtra("beamSize", 1)
+        val entropyThold = intent.getFloatExtra("entropyThold", 2.4f)
+        val logprobThold = intent.getFloatExtra("logprobThold", -1.0f)
+        val noSpeechThold = intent.getFloatExtra("noSpeechThold", 0.6f)
         val vadEnabled = intent.getBooleanExtra("vadEnabled", false)
         val vadModelPath = intent.getStringExtra("vadModelPath") ?: ""
         val resamplerV2 = intent.getBooleanExtra("resamplerV2", false)
@@ -46,6 +50,10 @@ class BenchmarkReceiver : BroadcastReceiver() {
             threads = threads,
             flashAttention = flashAttention,
             fallbackPolicy = fallbackPolicy,
+            beamSize = beamSize,
+            entropyThold = entropyThold,
+            logprobThold = logprobThold,
+            noSpeechThold = noSpeechThold,
             vadEnabled = vadEnabled,
             vadModelPath = vadModelPath,
             resamplerV2 = resamplerV2,

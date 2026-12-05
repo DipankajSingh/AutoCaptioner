@@ -23,6 +23,8 @@ This document logs all controlled benchmark runs across target hardware platform
 | E5.3 | Flash attention A/B | All | — | — | — | 🟡 Flash Attention Toggle Wired (JNI `params.flash_attn` + context reload guard; awaiting device A/B) |
 | E5.4 | Quantization: FP16 vs q8_0 vs q5_1 | — | — | — | — | Pending |
 | E5.5 | Model residency (keep loaded) | — | — | — | — | ⏸️ Deferred / Skipped (revisit later) |
+| E5.6 | Beam search (Accurate mode, beam 2–5) | All | — | — | — | 🟡 `DecodingPolicy` Implemented / Passed Unit Gates (greedy vs. beam `2..5` wired; awaiting device A/B) |
+| E5.7 | Hallucination controls (`entropy`/`logprob`/`no_speech`) | All | — | — | — | 🟡 `DecodingPolicy` Implemented / Passed Unit Gates (`entropy_thold`, `logprob_thold`, `no_speech_thold` wired; awaiting corpus check) |
 
 ---
 
@@ -45,7 +47,11 @@ adb shell am broadcast \
   --es vadModelPath /sdcard/Android/data/com.dipdev.aiautocaptioner/files/models/ggml-silero-vad.bin \
   --ez flashAttention true \
   --es fallbackPolicy reduced \
-  --ei threads 0
+  --ei threads 0 \
+  --ei beamSize 1 \
+  --ef entropyThold 2.4 \
+  --ef logprobThold -1.0 \
+  --ef noSpeechThold 0.6
 
 # Results will be generated in JSON and CSV formats under bench_results/
 ```

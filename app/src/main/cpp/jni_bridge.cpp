@@ -178,7 +178,7 @@ Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_loadModel(
 // ---------------------------------------------------------------------------
 JNIEXPORT jbyteArray JNICALL
 Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_transcribeWithTimestamps(
-        JNIEnv * env, jobject, jlong handle, jfloatArray audio_data, jstring lang_str, jboolean translate_to_english, jint n_threads, jint audio_ctx, jfloat temperature_inc, jboolean vad_enabled, jstring vad_model_path_str, jstring initial_prompt, jobject listener, jobject segmentListener) {
+        JNIEnv * env, jobject, jlong handle, jfloatArray audio_data, jstring lang_str, jboolean translate_to_english, jint n_threads, jint audio_ctx, jfloat temperature_inc, jint beam_size, jfloat entropy_thold, jfloat logprob_thold, jfloat no_speech_thold, jboolean vad_enabled, jstring vad_model_path_str, jstring initial_prompt, jobject listener, jobject segmentListener) {
 
     auto * ctx = reinterpret_cast<whisper_context *>(handle);
     if (ctx == nullptr) {
@@ -212,12 +212,21 @@ Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_transcribeWithTimesta
 
     g_abort_flag.store(false);
 
-    whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    bool use_beam_search = ((int) beam_size > 1);
+    whisper_full_params params = whisper_full_default_params(
+            use_beam_search ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
     params.n_threads        = (int) n_threads;
     params.temperature      = 0.0f;
     if (temperature_inc >= 0.0f) {
         params.temperature_inc = (float) temperature_inc;
     }
+    if (use_beam_search) {
+        params.beam_search.beam_size = (int) beam_size;
+    }
+    params.greedy.best_of   = 1;
+    params.entropy_thold    = (float) entropy_thold;
+    params.logprob_thold    = (float) logprob_thold;
+    params.no_speech_thold  = (float) no_speech_thold;
     if (audio_ctx > 0) {
         params.audio_ctx    = (int) audio_ctx;
     }
@@ -234,7 +243,6 @@ Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_transcribeWithTimesta
     params.print_timestamps = true;
     params.token_timestamps = true;
     params.max_len          = 0;
-    params.greedy.best_of   = 1;
     params.abort_callback   = android_whisper_abort_callback;
     params.abort_callback_user_data = nullptr;
 

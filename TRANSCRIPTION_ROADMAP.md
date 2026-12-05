@@ -1,7 +1,7 @@
 # AutoCaptioner: Transcription Speed & Accuracy — Living Tracker
 
 > **Source:** AutoCaptioner Transcription Investigation — Part 0 of 8 (Evidence Ledger & Roadmap)
-> **Prepared:** October 31, 2026 | **Last updated:** December 2, 2026
+> **Prepared:** October 31, 2026 | **Last updated:** December 5, 2026
 > **Priority order:** Accuracy first, Speed second
 > **Rule:** One change per experiment, per commit. Before + after numbers required in `bench_results/`.
 
@@ -13,11 +13,11 @@
 |-------|--------|-------|
 | **Device recon** | ✅ Done | Both phones read via adb |
 | **Owner decisions** | 🟡 5 of 14 resolved | See blocker list below |
-| **Part 1 — Telemetry** | 🟡 Fully instrumented | TxAnalytics, TxRecord, timers, Crashlytics, Perf traces, diagnostics |
+| **Part 1 — Telemetry** | 🟡 Core instrumented | TxAnalytics, TxRecord, timers, native timings, Crashlytics, Perf traces (`whisper_log_set` fallback counters still unpopulated in JNI) |
 | **Part 2 — Benchmark harness** | 🟡 Harness built | Device harness & laptop scripts complete |
-| **Part 3 — Whisper re-setup** | 🟡 Configured | NativeLibLoader, ARMv8.2 loader, CMake v1.9.5, S6/S7 complete |
-| **Part 4 — Audio pipeline** | ✅ Complete | All core audio stages complete: Stage 0 (streaming decode), E4.1 (downmixer), E4.2 (band-limited Kaiser resampler), E4.3 (level normalizer), E4.4 (80 Hz Butterworth filter), E4.5 (Silero VAD + window packing & time remapping), E4.6 (audio context reduction) |
-| **Part 5 — Decoding/threading** | 🔄 In progress | Abort callback, `ThreadPolicy` (E5.2), `FallbackPolicy` (E5.1), and Flash Attention toggle (E5.3) wired; E5.5 deferred; awaiting Part 2 device sweeps |
+| **Part 3 — Whisper re-setup** | 🟡 Configured | NativeLibLoader, ARMv8.2 loader, CMake v1.9.5, S6/S7 complete (fallback log capture pending) |
+| **Part 4 — Audio pipeline** | 🟡 Stages 0–E4.6 coded | Stage 0, E4.1–E4.6 implemented & unit-tested; E4.7 optional & corpus gates G1–G4 pending benchmarks |
+| **Part 5 — Decoding/threading** | 🔄 In progress | Abort callback, `ThreadPolicy` (E5.2), `FallbackPolicy` (E5.1), Flash Attention (E5.3), `DecodingPolicy` beam search & hallucination thresholds (E5.6, E5.7) wired; E5.5 deferred; awaiting Part 2 device sweeps |
 | **Part 6 — Models/onboarding** | 🟡 Guardrails built | D6/G5 language guards complete; awaiting Part 5 results |
 | **Part 7 — Long-video guard** | 🟡 Phase 1 ready | VideoLengthGuard & native JNI abort callback |
 | **Part 8 — Rollout** | 🟡 Docs & plan ready | Documentation, licenses, benchmark log, and release workflow ready |
@@ -143,6 +143,8 @@ Step 6  →  Part 7 Phase 2 (block processing) — post-release
 | E5.3 | Flash attention A/B | All | — | — | — | 🟡 Flash Attention Toggle Wired (JNI `params.flash_attn` + context reload guard; awaiting device A/B) |
 | E5.4 | Quantization: FP16 vs q8_0 vs q5_1 | — | — | — | — | Pending |
 | E5.5 | Model residency (keep loaded) | — | — | — | — | ⏸️ Deferred / Skipped (revisit later per owner decision) |
+| E5.6 | Beam search (Accurate mode, beam 2–5) | All | — | — | — | 🟡 `DecodingPolicy` Implemented / Passed Unit Gates (greedy vs. beam `2..5` wired; awaiting device A/B) |
+| E5.7 | Hallucination controls (`entropy`/`logprob`/`no_speech`) | All | — | — | — | 🟡 `DecodingPolicy` Implemented / Passed Unit Gates (`entropy_thold`, `logprob_thold`, `no_speech_thold` wired; awaiting corpus check) |
 
 ---
 
@@ -158,6 +160,7 @@ Step 6  →  Part 7 Phase 2 (block processing) — post-release
 | Nov 21, 2026 | Session 5 | Part 4 E4.1 (Correlation-aware stereo downmixing via AudioDownmixer) & E4.6 (Audio context reduction via AudioContextCalculator & JNI params.audio_ctx for clips <= 30s; verified by AudioDownmixerTest and AudioContextCalculatorTest) |
 | Nov 24, 2026 | Session 6 | Part 4 E4.5 (Silero VAD + window packing, native whisper_map_processed_to_original_time export for token timestamp remapping, JNI params.vad wiring, and BenchConfig.vadEnabled / vadModelPath integration; verified by native CMake and unit tests) |
 | Dec 2, 2026 | Session 7 | Part 5 E5.2 (`ThreadPolicy` big.LITTLE big-core counting & thermal throttling wired into `WhisperEngine.getOptimalThreads()` and `BenchmarkRunner`; `ThreadPolicyTest`), E5.3 (JNI `params.flash_attn` toggle & reload-on-change in `WhisperEngine`/`BenchmarkRunner`), and E5.1 (`FallbackPolicy` `default`/`reduced`/`single_pass` wired to `params.temperature_inc`; `FallbackPolicyTest`, 82 unit tests + CMake native build passing) |
+| Dec 5, 2026 | Session 8 | Part 5 E5.6 (Beam search `beamSize` `2..5` vs greedy) & E5.7 (Hallucination thresholds `entropy_thold`, `logprob_thold`, `no_speech_thold`) via `DecodingPolicy.kt` + `DecodingPolicyTest.kt` wired across `BenchConfig`, `BenchmarkReceiver`, `BenchmarkRunner`, `WhisperEngine`, and `jni_bridge.cpp` (89 unit tests + CMake build passing); MD tracker audit corrections (Part 1 T3 / BUG-07 fallback log counter gap & Part 4 corpus gate status) |
 
 ---
 
@@ -171,7 +174,7 @@ Step 6  →  Part 7 Phase 2 (block processing) — post-release
 | BUG-04 | Realme 3 at 2,797 MB gets `tiny.en` (below 3 GB), but PDF assumed it gets `base.en` | Recommender logic | Low — mismatched expectations | Part 6 |
 | BUG-05 | No abort callback in JNI — pressing Cancel does not stop native decoding | `jni_bridge.cpp` | High — app stuck until whisper_full returns | ✅ Resolved (Part 7 — JNI abort_callback) |
 | BUG-06 | Model reloads on every run (initialized + released in finally block) — load time not measured | `TranscriptionManager.kt` | Medium — wasted time per run | Part 5 E5.5 |
-| BUG-07 | `whisper_print_timings` never called; no fallback counter exists | `jni_bridge.cpp` | Medium — can't measure or debug slowdowns | ✅ Resolved (Part 1 T3 — JNI getNativeTimings) |
+| BUG-07 | `whisper_print_timings` never called; no fallback counter exists | `jni_bridge.cpp` | Medium — can't measure or debug slowdowns | 🟡 Partial (`getNativeTimings` wired in Part 1 T3; `whisper_log_set` fallback counters `n_fail_p`/`n_fail_h` still 0 in `jni_bridge.cpp`) |
 | BUG-08 | whisper.cpp version string in CMake says `1.7.4` but actual code is between v1.8.4–v1.8.5 | `CMakeLists.txt` | Low — stale metadata | ✅ Resolved (Part 3 S6 — CMake v1.9.5) |
 | BUG-09 | Resampler is plain linear interpolation — no anti-aliasing low-pass filter | `AudioExtractionUseCase.kt` | Medium — potential aliasing artifacts | ✅ Resolved via BandLimitedResampler (Part 4 E4.2) |
 | BUG-10 | `PROJECT_DOCUMENTATION.md` is stale (wrong thread rule, library names, JNI names, medium tier, benchmark claims) | Docs | Low — misleads contributors | ✅ Resolved (Part 3 S6 / D1-D3 — Docs updated with NativeLibLoader, whisper-lib, JNI signatures, and RAM tiers) |
@@ -244,10 +247,10 @@ Step 6  →  Part 7 Phase 2 (block processing) — post-release
 
 - [x] **T2** — Add stage timers in `TranscriptionManager` using `SystemClock.elapsedRealtime()` around: model load, extraction, Whisper, save. Keep old `elapsed_ms` param for one release for continuity.
 
-- [x] **T3** — Native timings JNI:
-  - After `whisper_full`, call `whisper_get_timings` and return 3 values to Kotlin via new JNI function
-  - Install a log callback with `whisper_log_set` to capture the `'fallbacks = N p / M h'` line
-  - Parse the two fallback counters; remove callback afterwards
+- [~] **T3** — Native timings JNI:
+  - [x] After `whisper_full`, call `whisper_get_timings` and return values to Kotlin via `getNativeTimings`
+  - [ ] Install a log callback with `whisper_log_set` to capture the `'fallbacks = N p / M h'` line (`TranscriptionRunRecord.fallbackCountP`/`H` exist in Kotlin, but remain 0 until JNI capture is added)
+  - [ ] Parse the two fallback counters; remove callback afterwards
 
 - [x] **T4** — Device capability capture (once per install + app version):
   - Read `/proc/cpuinfo`: Features intersection across cores, CPU part values, core count
@@ -380,13 +383,13 @@ Step 6  →  Part 7 Phase 2 (block processing) — post-release
   - Keep `-O3 -DNDEBUG` explicit, keep the 16 KB page-size linker flag
   - Set version and commit defines from `git describe` instead of hand-written strings
 
-- [x] **S3** — JNI rewrite (same Kotlin contract):
-  - Keep `loadModel`, `freeModel`, `getDetectedLanguage`, `transcribeWithTimestamps` with current signatures
-  - Read word times with VAD-aware `whisper_full_get_token_t0` and `t1` instead of raw token data
-  - Keep current params: greedy, best_of 1, token_timestamps on, max_len 0, initial prompt carried, flash attention on
-  - Add timings + fallback capture from Part 1
-  - Accept VAD model path and flag (leave VAD off in this part)
-  - Set `params.abort_callback` tied to an atomic cancel flag (Part 7 uses this)
+- [~] **S3** — JNI rewrite (same Kotlin contract):
+  - [x] Keep `loadModel`, `freeModel`, `getDetectedLanguage`, `transcribeWithTimestamps` signatures compatible cleanly
+  - [x] Remap word times with VAD-aware `whisper_map_processed_to_original_time` (exported in `whisper.h` during E4.5) and `whisper_full_get_segment_t0/t1`
+  - [x] Support configurable params: greedy or beam search (E5.6), `best_of 1`, `token_timestamps on`, `max_len 0`, `initial_prompt` carried, `flash_attn` toggle (E5.3), `temperature_inc` (E5.1), hallucination thresholds (E5.7), `audio_ctx` (E4.6)
+  - [~] Timings wired (`getNativeTimings`); `whisper_log_set` fallback capture from Part 1 T3 still pending
+  - [x] Accept VAD model path and flag (E4.5)
+  - [x] Set `params.abort_callback` tied to an atomic cancel flag (Part 7 uses this)
 
 - [x] **S4** — Kotlin library loader (`NativeLibLoader`):
   - Read `/proc/cpuinfo`, take Features common to all cores
@@ -492,6 +495,7 @@ Step 6  →  Part 7 Phase 2 (block processing) — post-release
 
 - [x] Implement abort callback (cancel flag checked inside callback) — stops native work within ~2 seconds. Also required by Part 7.
 - [x] Implement `ThreadPolicy` class: one testable function (inputs: core layout, thermal status, explicit thread override). Implemented in `ThreadPolicy.kt`, wired into `WhisperEngine.getOptimalThreads()` & `BenchmarkRunner`, verified by `ThreadPolicyTest`.
+- [x] Implement `FallbackPolicy` & `DecodingPolicy` helpers: temperature fallback step (`default`/`reduced`/`single_pass`), greedy vs. beam search (`2..5`), and hallucination thresholds (`entropy_thold`, `logprob_thold`, `no_speech_thold`), wired to `jni_bridge.cpp` & verified by `FallbackPolicyTest` and `DecodingPolicyTest`.
 - [ ] Record every experiment result in `bench_results/` with the decision made
 
 ### Acceptance Gates

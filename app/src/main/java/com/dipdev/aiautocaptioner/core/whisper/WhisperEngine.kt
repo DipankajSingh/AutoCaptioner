@@ -58,6 +58,10 @@ class WhisperEngine(private val context: Context) {
         nThreads: Int,
         audioCtx: Int = 0,
         temperatureInc: Float = 0.2f,
+        beamSize: Int = DecodingPolicy.GREEDY_BEAM_SIZE,
+        entropyThold: Float = DecodingPolicy.DEFAULT_ENTROPY_THOLD,
+        logprobThold: Float = DecodingPolicy.DEFAULT_LOGPROB_THOLD,
+        noSpeechThold: Float = DecodingPolicy.DEFAULT_NO_SPEECH_THOLD,
         vadEnabled: Boolean = false,
         vadModelPath: String? = null,
         initialPrompt: String? = null,
@@ -122,11 +126,21 @@ class WhisperEngine(private val context: Context) {
         vadModelPath: String? = null,
         threadOverride: Int = 0,
         fallbackPolicy: String = FallbackPolicy.POLICY_DEFAULT,
+        beamSize: Int = DecodingPolicy.GREEDY_BEAM_SIZE,
+        entropyThold: Float = DecodingPolicy.DEFAULT_ENTROPY_THOLD,
+        logprobThold: Float = DecodingPolicy.DEFAULT_LOGPROB_THOLD,
+        noSpeechThold: Float = DecodingPolicy.DEFAULT_NO_SPEECH_THOLD,
         onProgress: ((Int) -> Unit)? = null,
         onSegmentDecoded: ((text: String, startMs: Long, endMs: Long) -> Unit)? = null
     ): List<WordTimestamp> {
         val whisperLang = WhisperLanguages.whisperCode(language)
         val fallbackConfig = FallbackPolicy.resolve(fallbackPolicy)
+        val decodingConfig = DecodingPolicy.resolve(
+            beamSize = beamSize,
+            entropyThold = entropyThold,
+            logprobThold = logprobThold,
+            noSpeechThold = noSpeechThold
+        )
         return withContext(Dispatchers.IO) {
             engineMutex.withLock {
                 val handle = nativeHandle
@@ -141,6 +155,10 @@ class WhisperEngine(private val context: Context) {
                     nThreads = getOptimalThreads(threadOverride),
                     audioCtx = audioCtx,
                     temperatureInc = fallbackConfig.temperatureInc,
+                    beamSize = decodingConfig.beamSize,
+                    entropyThold = decodingConfig.entropyThold,
+                    logprobThold = decodingConfig.logprobThold,
+                    noSpeechThold = decodingConfig.noSpeechThold,
                     vadEnabled = vadEnabled,
                     vadModelPath = vadModelPath,
                     initialPrompt = initialPrompt,

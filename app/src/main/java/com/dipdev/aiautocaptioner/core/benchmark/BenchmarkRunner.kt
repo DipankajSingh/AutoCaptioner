@@ -40,7 +40,11 @@ data class SingleRunResult(
     val vadEnabled: Boolean = false,
     val threads: Int = 0,
     val flashAttention: Boolean = true,
-    val fallbackPolicy: String = "default"
+    val fallbackPolicy: String = "default",
+    val beamSize: Int = 1,
+    val entropyThold: Float = 2.4f,
+    val logprobThold: Float = -1.0f,
+    val noSpeechThold: Float = 0.6f
 )
 
 data class BenchmarkSummary(
@@ -187,6 +191,10 @@ class BenchmarkRunner @Inject constructor(
                     put("threads", res.threads)
                     put("flashAttention", res.flashAttention)
                     put("fallbackPolicy", res.fallbackPolicy)
+                    put("beamSize", res.beamSize)
+                    put("entropyThold", res.entropyThold.toDouble())
+                    put("logprobThold", res.logprobThold.toDouble())
+                    put("noSpeechThold", res.noSpeechThold.toDouble())
                 })
             }
             put("runs", runsArray)
@@ -195,10 +203,10 @@ class BenchmarkRunner @Inject constructor(
 
         // Save CSV Report
         val csvFile = File(outputDir, "results_${timestamp}.csv")
-        val csvHeader = "Timestamp,Device,ClipName,DurationMs,Iteration,ExtractMs,WhisperMs,RTF,WordCount,DetectedLang,ThermalStart,ThermalEnd,AvailMemMb,AudioCtx,VadEnabled,Threads,FlashAttention,FallbackPolicy\n"
+        val csvHeader = "Timestamp,Device,ClipName,DurationMs,Iteration,ExtractMs,WhisperMs,RTF,WordCount,DetectedLang,ThermalStart,ThermalEnd,AvailMemMb,AudioCtx,VadEnabled,Threads,FlashAttention,FallbackPolicy,BeamSize,EntropyThold,LogprobThold,NoSpeechThold\n"
         val csvLines = StringBuilder(csvHeader)
         results.forEach { res ->
-            csvLines.append("$timestamp,\"$deviceModel\",\"${res.clipName}\",${res.clipDurationMs},${res.iteration},${res.extractionTimeMs},${res.whisperTimeMs},${res.rtf},${res.wordCount},\"${res.detectedLanguage ?: ""}\",${res.thermalStatusStart},${res.thermalStatusEnd},${res.availMemMb},${res.audioCtx},${res.vadEnabled},${res.threads},${res.flashAttention},\"${res.fallbackPolicy}\"\n")
+            csvLines.append("$timestamp,\"$deviceModel\",\"${res.clipName}\",${res.clipDurationMs},${res.iteration},${res.extractionTimeMs},${res.whisperTimeMs},${res.rtf},${res.wordCount},\"${res.detectedLanguage ?: ""}\",${res.thermalStatusStart},${res.thermalStatusEnd},${res.availMemMb},${res.audioCtx},${res.vadEnabled},${res.threads},${res.flashAttention},\"${res.fallbackPolicy}\",${res.beamSize},${res.entropyThold},${res.logprobThold},${res.noSpeechThold}\n")
         }
         csvFile.writeText(csvLines.toString())
 
@@ -244,6 +252,12 @@ class BenchmarkRunner @Inject constructor(
 
         val usedThreads = whisperEngine.getOptimalThreads(config.threads)
         val resolvedFallback = com.dipdev.aiautocaptioner.core.whisper.FallbackPolicy.resolve(config.fallbackPolicy)
+        val resolvedDecoding = com.dipdev.aiautocaptioner.core.whisper.DecodingPolicy.resolve(
+            beamSize = config.beamSize,
+            entropyThold = config.entropyThold,
+            logprobThold = config.logprobThold,
+            noSpeechThold = config.noSpeechThold
+        )
 
         val whisperStart = SystemClock.elapsedRealtime()
         val words = whisperEngine.transcribeWithWordTimestamps(
@@ -254,7 +268,11 @@ class BenchmarkRunner @Inject constructor(
             vadEnabled = config.vadEnabled,
             vadModelPath = vadPath,
             threadOverride = config.threads,
-            fallbackPolicy = resolvedFallback.policyName
+            fallbackPolicy = resolvedFallback.policyName,
+            beamSize = resolvedDecoding.beamSize,
+            entropyThold = resolvedDecoding.entropyThold,
+            logprobThold = resolvedDecoding.logprobThold,
+            noSpeechThold = resolvedDecoding.noSpeechThold
         )
         val whisperDurationMs = SystemClock.elapsedRealtime() - whisperStart
         val thermalEnd = getThermalStatus()
@@ -280,7 +298,11 @@ class BenchmarkRunner @Inject constructor(
             vadEnabled = config.vadEnabled,
             threads = usedThreads,
             flashAttention = config.flashAttention,
-            fallbackPolicy = resolvedFallback.policyName
+            fallbackPolicy = resolvedFallback.policyName,
+            beamSize = resolvedDecoding.beamSize,
+            entropyThold = resolvedDecoding.entropyThold,
+            logprobThold = resolvedDecoding.logprobThold,
+            noSpeechThold = resolvedDecoding.noSpeechThold
         )
     }
 

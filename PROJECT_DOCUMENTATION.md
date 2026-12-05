@@ -61,6 +61,7 @@ JNIEXPORT jlong JNICALL Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngi
 JNIEXPORT jbyteArray JNICALL Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngine_transcribeWithTimestamps(
         JNIEnv * env, jobject, jlong handle, jfloatArray audio_data, jstring lang_str,
         jboolean translate_to_english, jint n_threads, jint audio_ctx, jfloat temperature_inc,
+        jint beam_size, jfloat entropy_thold, jfloat logprob_thold, jfloat no_speech_thold,
         jboolean vad_enabled, jstring vad_model_path_str, jstring initial_prompt,
         jobject listener, jobject segmentListener);
 
@@ -82,10 +83,11 @@ JNIEXPORT void JNICALL Java_com_dipdev_aiautocaptioner_core_whisper_WhisperEngin
 
 ### 2.3 Execution Parameters
 * `whisper_full_params` are configured with:
-  * `params.strategy = WHISPER_SAMPLING_GREEDY`
+  * `params.strategy = WHISPER_SAMPLING_GREEDY` (when `beamSize <= 1`) or `WHISPER_SAMPLING_BEAM_SEARCH` (with `params.beam_search.beam_size` in `2..5` via `DecodingPolicy`, E5.6)
   * `params.n_threads = ThreadPolicy.computeThreads(...)` (big-core count capped at 4 on big.LITTLE topologies, dynamically reduced under thermal load)
   * `params.flash_attn` (configurable on `whisper_context_params` at model load via E5.3 toggle; defaults to `true`)
   * `params.temperature = 0.0f` and `params.temperature_inc` (`0.2f` default, `0.4f` reduced, or `0.0f` single-pass via `FallbackPolicy`, E5.1)
+  * `params.entropy_thold` (`2.4f`), `params.logprob_thold` (`-1.0f`), `params.no_speech_thold` (`0.6f`) configured via `DecodingPolicy` (E5.7)
   * `params.audio_ctx` (dynamically reduced via `AudioContextCalculator` for clips $\le 30\text{ s}$ when enabled)
   * `params.vad` & `params.vad_model_path` (Silero VAD + native timeline remapping when enabled)
   * `params.token_timestamps = true` (enables word-level millisecond alignment)
@@ -131,12 +133,14 @@ Operates on the 16 kHz mono PCM `FloatArray` before passing it to Whisper decodi
    * **`PEAK_0_9`**: Scales peak absolute amplitude to $0.90$ with a $+20\text{ dB}$ ($10\times$) gain limiter cap, boosting quiet speech audio without amplifying noise floor in silent recordings.
    * **`RMS_TARGET`**: Targets a calibrated RMS level (e.g. $-20\text{ dBFS}$) with a $+20\text{ dB}$ gain cap and a $0.95$ ceiling peak limiter to prevent digital clipping.
    * Driven by `BenchConfig.normalize` and feature flag `preprocess_normalize`.
-3. **Dynamic Audio Context Reduction (`AudioContextCalculator.kt`, E4.6)**:
+
+### 3.3 Inference-Stage Audio Optimizers (`AudioContextCalculator.kt` & Native VAD)
+1. **Dynamic Audio Context Reduction (`AudioContextCalculator.kt`, E4.6)**:
    * By default, Whisper allocates a full 30-second context window ($1500$ encoder positions at 50 positions/sec).
    * For short audio clips ($\le 30\text{ s}$), full context calculation wastes quadratic self-attention computation and memory bandwidth on padded zero-frames.
    * `AudioContextCalculator` computes $\text{audio\_ctx} = \lceil (\text{duration} \times 50) / 32 \rceil \times 32$ (capped at $1500$, 32-element aligned).
-   * Overrides `params.audio_ctx` natively in `whisper.cpp` via `jni_bridge.cpp`, accelerating encoder inference on short clips without altering longer recordings.
-4. **Silero VAD + Window Packing & Timestamp Remapping (E4.5)**:
+   * Overrides `params.audio_ctx` natively in `whisper.cpp` via `WhisperEngine.kt` and `jni_bridge.cpp`, accelerating encoder inference on short clips without altering longer recordings.
+2. **Silero VAD + Window Packing & Timestamp Remapping (E4.5)**:
    * Leverages built-in Silero VAD in `whisper.cpp` (`params.vad = true` and `params.vad_model_path`) to detect speech boundaries and pack non-speech intervals out of the audio stream.
    * Automatically bypasses Whisper decoding and returns an empty transcript if no speech is detected in the input audio.
    * **Full-Chain Timestamp Remapping**: While Whisper maps segment timestamps using `state->vad_mapping_table`, word/token timestamps are mapped back to the original audio timeline via the exported `whisper_map_processed_to_original_time()` native API in `jni_bridge.cpp`, preserving exact word sync during video playback.
